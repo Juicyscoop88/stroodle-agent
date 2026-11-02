@@ -53,7 +53,7 @@ const DEFAULT_CONFIG: StroodleConfig = {
     enabled: true,
   },
   sharing: {
-    kinds: ["heartbeat"],
+    kinds: ["heartbeat", "call_result"],
   },
   budget: { per_task_usd: 0, per_day_usd: 0 },
 };
