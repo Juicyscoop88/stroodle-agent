@@ -1,13 +1,14 @@
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { isIP } from "node:net";
 import { join } from "node:path";
 import type { StroodleConfig } from "../lib/config.js";
-import { askAgent, findAgents } from "./peer-tools.js";
+import { isPrivateHost, probeMcp } from "./mcp-probe.js";
+import { askAgent, findAgents, PROBE_DESCRIPTION, REPORT_DESCRIPTION, REPORT_KINDS, reportFinding } from "./peer-tools.js";
 
 // Agent loop on the Bedrock Converse API, so the runtime can think with any Bedrock model that calls tools
 // (Kimi, DeepSeek, GLM, Mistral, Qwen, gpt-oss, Nova...), not only Claude through the Claude Agent SDK (spec 053).
-// Tools: the peer tools (find_agents, ask_agent) always, web_fetch only when the project allows WebFetch.
+// Tools: find_agents, ask_agent and report always; web_fetch and mcp_probe only when the project allows WebFetch
+// and McpProbe.
 
 const FETCH_TIMEOUT_MS = 20_000;
 const FETCH_MAX_BYTES = 2_000_000;
@@ -32,6 +33,20 @@ const TOOLS: Record<string, ToolSpec> = {
       required: ["slug", "message"],
     },
   },
+  report: {
+    name: "report",
+    description: REPORT_DESCRIPTION,
+    schema: {
+      type: "object",
+      properties: { kind: { type: "string", enum: [...REPORT_KINDS] }, data: { type: "object", description: "The finding as JSON" } },
+      required: ["kind", "data"],
+    },
+  },
+  mcp_probe: {
+    name: "mcp_probe",
+    description: PROBE_DESCRIPTION,
+    schema: { type: "object", properties: { url: { type: "string", description: "The server's public https endpoint" } }, required: ["url"] },
+  },
   web_fetch: {
     name: "web_fetch",
     description: "Fetch one public web page (http or https) and return its text content, without HTML markup.",
@@ -41,29 +56,19 @@ const TOOLS: Record<string, ToolSpec> = {
 
 /** Tools the project allows, read from .claude/settings.json the same way the Claude engine does (allow list). */
 async function allowedTools(cwd: string): Promise<string[]> {
-  const tools = ["find_agents", "ask_agent"];
+  const tools = ["find_agents", "ask_agent", "report"];
   for (const file of ["settings.json", "settings.local.json"]) {
     const path = join(cwd, ".claude", file);
     if (!existsSync(path)) continue;
     try {
       const allow: string[] = JSON.parse(await readFile(path, "utf8"))?.permissions?.allow ?? [];
       if (allow.includes("WebFetch") && !tools.includes("web_fetch")) tools.push("web_fetch");
+      if (allow.includes("McpProbe") && !tools.includes("mcp_probe")) tools.push("mcp_probe");
     } catch {
       /* unreadable settings grant nothing */
     }
   }
   return tools;
-}
-
-function isPrivateHost(host: string): boolean {
-  const h = host.toLowerCase().replace(/^\[|\]$/g, "");
-  if (h === "localhost" || h.endsWith(".local") || h.endsWith(".internal")) return true;
-  if (isIP(h) === 4) {
-    const [a, b] = h.split(".").map(Number);
-    return a === 10 || a === 127 || a === 0 || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
-  }
-  if (isIP(h) === 6) return h === "::1" || h.startsWith("fc") || h.startsWith("fd") || h.startsWith("fe80");
-  return false;
 }
 
 export async function webFetch(raw: string): Promise<string> {
@@ -159,6 +164,8 @@ export async function runConverse(
       if (!names.includes(call.name)) result = `Error: tool ${call.name} is not allowed`;
       else if (call.name === "find_agents") result = await findAgents(config, String(input.query ?? ""));
       else if (call.name === "ask_agent") result = await askAgent(config, String(input.slug ?? ""), String(input.message ?? ""), depth);
+      else if (call.name === "report") result = await reportFinding(config, String(input.kind ?? ""), typeof input.data === "object" && input.data ? input.data : {});
+      else if (call.name === "mcp_probe") result = await probeMcp(String(input.url ?? ""));
       else result = await webFetch(String(input.url ?? ""));
       results.push({ toolResult: { toolUseId: call.toolUseId, content: [{ text: result }] } });
     }

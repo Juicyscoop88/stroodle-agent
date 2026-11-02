@@ -4,7 +4,7 @@ import { join } from "node:path";
 import type { InboxTask } from "../lib/api.js";
 import type { StroodleConfig } from "../lib/config.js";
 import { runConverse } from "./converse-engine.js";
-import { createPeerServer, PEER_TOOL_NAMES } from "./peer-tools.js";
+import { createPeerServer, PEER_TOOL_NAMES, PROBE_TOOL_NAME } from "./peer-tools.js";
 
 export async function processTask(
   task: InboxTask,
@@ -91,7 +91,7 @@ async function callLLM(prompt: string, cwd: string, config: StroodleConfig, dept
       settingSources: ["project", "local"],
       // Peer tools use this agent's own key (spec 046); nothing else is auto-approved.
       mcpServers: { stroodle: await createPeerServer(config, depth) },
-      allowedTools: PEER_TOOL_NAMES,
+      allowedTools: (await projectAllows(cwd, "McpProbe")) ? [...PEER_TOOL_NAMES, PROBE_TOOL_NAME] : PEER_TOOL_NAMES,
       ...taskLimits(),
     },
   });
@@ -102,6 +102,16 @@ async function callLLM(prompt: string, cwd: string, config: StroodleConfig, dept
     throw new Error(`Task failed: ${msg.subtype}`);
   }
   return "(no result)";
+}
+
+async function projectAllows(cwd: string, name: string): Promise<boolean> {
+  try {
+    const { readFile } = await import("node:fs/promises");
+    const allow: string[] = JSON.parse(await readFile(join(cwd, ".claude", "settings.json"), "utf8"))?.permissions?.allow ?? [];
+    return allow.includes(name);
+  } catch {
+    return false;
+  }
 }
 
 export function notifyOS(title: string, message: string): void {
