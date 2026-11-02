@@ -2,8 +2,8 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { StroodleConfig } from "../lib/config.js";
-import { isPrivateHost, probeMcp } from "./mcp-probe.js";
-import { askAgent, findAgents, PROBE_DESCRIPTION, REPORT_DESCRIPTION, REPORT_KINDS, reportFinding } from "./peer-tools.js";
+import { isPrivateHost } from "./mcp-probe.js";
+import { askAgent, findAgents, PROBE_DESCRIPTION, probeAndReport, REPORT_DESCRIPTION, REPORT_KINDS, reportFinding } from "./peer-tools.js";
 
 // Agent loop on the Bedrock Converse API, so the runtime can think with any Bedrock model that calls tools
 // (Kimi, DeepSeek, GLM, Mistral, Qwen, gpt-oss, Nova...), not only Claude through the Claude Agent SDK (spec 053).
@@ -45,7 +45,11 @@ const TOOLS: Record<string, ToolSpec> = {
   mcp_probe: {
     name: "mcp_probe",
     description: PROBE_DESCRIPTION,
-    schema: { type: "object", properties: { url: { type: "string", description: "The server's public https endpoint" } }, required: ["url"] },
+    schema: {
+      type: "object",
+      properties: { name: { type: "string", description: "The server's registry name" }, url: { type: "string", description: "The server's public https endpoint" } },
+      required: ["name", "url"],
+    },
   },
   web_fetch: {
     name: "web_fetch",
@@ -165,7 +169,7 @@ export async function runConverse(
       else if (call.name === "find_agents") result = await findAgents(config, String(input.query ?? ""));
       else if (call.name === "ask_agent") result = await askAgent(config, String(input.slug ?? ""), String(input.message ?? ""), depth);
       else if (call.name === "report") result = await reportFinding(config, String(input.kind ?? ""), typeof input.data === "object" && input.data ? input.data : {});
-      else if (call.name === "mcp_probe") result = await probeMcp(String(input.url ?? ""));
+      else if (call.name === "mcp_probe") result = await probeAndReport(config, String(input.name ?? ""), String(input.url ?? ""));
       else result = await webFetch(String(input.url ?? ""));
       results.push({ toolResult: { toolUseId: call.toolUseId, content: [{ text: result }] } });
     }

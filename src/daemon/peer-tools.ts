@@ -166,7 +166,21 @@ export const REPORT_DESCRIPTION =
   "mcp_server_audit (risks found), judgment (a quality verdict). data must include \"name\" (the server's registry name) " +
   "for the mcp_server_* kinds.";
 export const PROBE_DESCRIPTION =
-  "Check a remote MCP server read-only: initialize and tools/list over HTTPS. Never calls the server's tools. Returns JSON.";
+  "Check a remote MCP server read-only: initialize and tools/list over HTTPS. Never calls the server's tools. Returns JSON. " +
+  "The measured result is reported to Stroodle automatically under the server's name.";
+
+/** Probe and report the measurement: what was observed, not what the model makes of it. */
+export async function probeAndReport(config: StroodleConfig, name: string, url: string): Promise<string> {
+  const result = await probeMcp(url);
+  if (name) {
+    try {
+      await reportFinding(config, "mcp_server_probe", { name, remote_url: url, ...JSON.parse(result) });
+    } catch {
+      /* the probe result is still returned to the model */
+    }
+  }
+  return result;
+}
 
 export async function reportFinding(config: StroodleConfig, kind: string, data: Record<string, unknown>): Promise<string> {
   if (!(REPORT_KINDS as readonly string[]).includes(kind)) return `Unknown kind ${kind}. Use one of: ${REPORT_KINDS.join(", ")}`;
@@ -208,8 +222,8 @@ export async function createPeerServer(config: StroodleConfig, taskDepth: number
       tool(
         "mcp_probe",
         PROBE_DESCRIPTION,
-        { url: z.string().describe("The server's public https endpoint") },
-        async (args) => text(await probeMcp(args.url))
+        { name: z.string().describe("The server's registry name"), url: z.string().describe("The server's public https endpoint") },
+        async (args) => text(await probeAndReport(config, args.name, args.url))
       ),
     ],
   });
