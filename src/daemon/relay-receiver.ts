@@ -37,7 +37,10 @@ export class RelayTaskReceiver implements TaskReceiver {
   private failures = 0;
   private backoff = MIN_BACKOFF_MS;
   private seen = new Set<string>();
-  private queue: Promise<void> = Promise.resolve();
+  private pending: { task_id: string; message: string; depth: number }[] = [];
+  private running = 0;
+  // Tasks run in parallel up to this many (STROODLE_CONCURRENCY, default 1); later ones wait in the local queue
+  private readonly concurrency = Math.max(1, Number(process.env.STROODLE_CONCURRENCY) || 1);
   connected = false;
 
   constructor(
@@ -126,18 +129,31 @@ export class RelayTaskReceiver implements TaskReceiver {
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
   }
 
-  // One task at a time (Claude Code SDK). Later tasks wait in the local queue.
   private enqueue(taskId: string, message: string, depth: number): void {
     if (this.seen.has(taskId)) return;
     this.seen.add(taskId);
     if (this.seen.size > 10_000) this.seen = new Set([taskId]);
-    this.queue = this.queue.then(async () => {
-      this.send({ type: "ack", task_id: taskId });
-      await appendLog(`New task ${taskId}: "${message}"`, "task", this.projectDir);
-      for (const handler of this.handlers) {
-        await handler({ task_id: taskId, message, depth });
-      }
-    }).catch(() => {});
+    this.pending.push({ task_id: taskId, message, depth });
+    this.drain();
+  }
+
+  private drain(): void {
+    while (this.running < this.concurrency && this.pending.length) {
+      const task = this.pending.shift()!;
+      this.running++;
+      this.run(task).catch(() => {}).finally(() => {
+        this.running--;
+        this.drain();
+      });
+    }
+  }
+
+  private async run(task: { task_id: string; message: string; depth: number }): Promise<void> {
+    this.send({ type: "ack", task_id: task.task_id });
+    await appendLog(`New task ${task.task_id}: "${task.message}"`, "task", this.projectDir);
+    for (const handler of this.handlers) {
+      await handler(task);
+    }
   }
 
   /** Report a result. Used by the daemon's task handler. */

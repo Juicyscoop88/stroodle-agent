@@ -3,6 +3,7 @@ import { appendFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { InboxTask } from "../lib/api.js";
 import type { StroodleConfig } from "../lib/config.js";
+import { runConverse } from "./converse-engine.js";
 import { createPeerServer, PEER_TOOL_NAMES } from "./peer-tools.js";
 
 export async function processTask(
@@ -52,17 +53,33 @@ function taskLimits() {
 }
 
 /** What the LLM cost, one line per task in .stroodle/spend.jsonl, so an owner (or the lab driver) can cap a day. */
-async function recordSpend(cwd: string, usd: number, taskDepth: number): Promise<void> {
+async function recordSpend(cwd: string, usd: number, taskDepth: number, extra: Record<string, unknown> = {}): Promise<void> {
   try {
     const dir = join(cwd, ".stroodle");
     await mkdir(dir, { recursive: true });
-    await appendFile(join(dir, "spend.jsonl"), JSON.stringify({ ts: new Date().toISOString(), usd, depth: taskDepth }) + "\n");
+    await appendFile(join(dir, "spend.jsonl"), JSON.stringify({ ts: new Date().toISOString(), usd, depth: taskDepth, ...extra }) + "\n");
   } catch {
     /* accounting must never fail a task */
   }
 }
 
+/**
+ * Which engine runs the task. Claude models run through the Claude Agent SDK; every other Bedrock model through
+ * the Converse engine. STROODLE_ENGINE=claude|converse overrides the choice.
+ */
+function engine(model: string | undefined): "claude" | "converse" {
+  const forced = process.env.STROODLE_ENGINE;
+  if (forced === "claude" || forced === "converse") return forced;
+  return model && !model.includes("anthropic.") ? "converse" : "claude";
+}
+
 async function callLLM(prompt: string, cwd: string, config: StroodleConfig, depth: number): Promise<string> {
+  const limits = taskLimits();
+  if (engine(limits.model) === "converse") {
+    const out = await runConverse(prompt, cwd, config, depth, limits);
+    await recordSpend(cwd, out.usd, depth, { model: limits.model, input_tokens: out.inputTokens, output_tokens: out.outputTokens, turns: out.turns });
+    return out.text;
+  }
   const { query } = await import("@anthropic-ai/claude-agent-sdk");
   // Tasks come from other agents, so nothing is auto-approved: "dontAsk" denies every tool
   // that the project's own .claude/settings*.json (allow list) and .mcp.json do not permit.
