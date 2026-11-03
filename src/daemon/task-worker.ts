@@ -44,11 +44,19 @@ const num = (value: string | undefined): number | undefined => {
  * turns is capped by default, a budget in USD is opt-in (STROODLE_MAX_BUDGET_USD), the model can be pinned
  * (STROODLE_MODEL, e.g. an inference profile when running on Bedrock).
  */
+// STROODLE_MODEL may list several ids, comma separated (e.g. the us. and global. inference profiles of one model):
+// tasks take them in turn, so parallel tasks spread over separate Bedrock quotas.
+let modelTurn = 0;
+function nextModel(): string | undefined {
+  const models = (process.env.STROODLE_MODEL ?? "").split(",").map((m) => m.trim()).filter(Boolean);
+  return models.length ? models[modelTurn++ % models.length] : undefined;
+}
+
 function taskLimits() {
   return {
     maxTurns: num(process.env.STROODLE_MAX_TURNS) ?? 40,
     maxBudgetUsd: num(process.env.STROODLE_MAX_BUDGET_USD),
-    model: process.env.STROODLE_MODEL || undefined,
+    model: nextModel(),
   };
 }
 
