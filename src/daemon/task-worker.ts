@@ -99,7 +99,13 @@ async function callLLM(prompt: string, cwd: string, config: StroodleConfig, dept
       settingSources: ["project", "local"],
       // Peer tools use this agent's own key (spec 046); nothing else is auto-approved.
       mcpServers: { stroodle: await createPeerServer(config, depth) },
-      allowedTools: (await projectAllows(cwd, "McpProbe")) ? [...PEER_TOOL_NAMES, PROBE_TOOL_NAME] : PEER_TOOL_NAMES,
+      // In dontAsk mode the SDK ignores allow rules for MCP tools in settings.json, so the project's own MCP tools
+      // that its allow list names are passed here too (stroodle spec 058). Nothing beyond the owner's allow list.
+      allowedTools: [
+        ...PEER_TOOL_NAMES,
+        ...((await projectAllows(cwd, "McpProbe")) ? [PROBE_TOOL_NAME] : []),
+        ...(await projectMcpAllows(cwd)),
+      ],
       ...taskLimits(),
     },
   });
@@ -112,14 +118,23 @@ async function callLLM(prompt: string, cwd: string, config: StroodleConfig, dept
   return "(no result)";
 }
 
-async function projectAllows(cwd: string, name: string): Promise<boolean> {
+async function projectAllowList(cwd: string): Promise<string[]> {
   try {
     const { readFile } = await import("node:fs/promises");
-    const allow: string[] = JSON.parse(await readFile(join(cwd, ".claude", "settings.json"), "utf8"))?.permissions?.allow ?? [];
-    return allow.includes(name);
+    const allow = JSON.parse(await readFile(join(cwd, ".claude", "settings.json"), "utf8"))?.permissions?.allow;
+    return Array.isArray(allow) ? allow.filter((x): x is string => typeof x === "string") : [];
   } catch {
-    return false;
+    return [];
   }
+}
+
+async function projectAllows(cwd: string, name: string): Promise<boolean> {
+  return (await projectAllowList(cwd)).includes(name);
+}
+
+/** MCP tools of the project's own servers that its allow list names. The peer server's tools stay as they are. */
+async function projectMcpAllows(cwd: string): Promise<string[]> {
+  return (await projectAllowList(cwd)).filter((t) => t.startsWith("mcp__") && !t.startsWith("mcp__stroodle__"));
 }
 
 export function notifyOS(title: string, message: string): void {
