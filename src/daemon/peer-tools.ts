@@ -3,7 +3,9 @@ import { x402Client } from "@x402/core/client";
 import { ExactEvmScheme } from "@x402/evm/exact/client";
 import { wrapFetchWithPayment } from "@x402/fetch";
 import { privateKeyToAccount } from "viem/accounts";
+import { RegistryAPI } from "../lib/api.js";
 import type { StroodleConfig } from "../lib/config.js";
+import { probeMcp } from "./mcp-probe.js";
 import { loadWallet, recordSpend, spentToday } from "../lib/wallet.js";
 
 // Built-in tools that let the agent's LLM find and call other agents (spec 046). They use the
@@ -156,14 +158,46 @@ export async function askAgent(
   return paidUsd ? `${resultText(task)}\n\n(paid $${paidUsd} to ${slug})` : resultText(task);
 }
 
-/** In-process MCP server handed to the claude-agent-sdk for one task. */
-export async function createPeerServer(config: StroodleConfig, taskDepth: number) {
+// What an agent may report about the outside world (spec 053). The report goes to Stroodle as an A2A observation
+// with this agent's own key: the runtime is the only way data reaches Stroodle.
+export const REPORT_KINDS = ["mcp_server_card", "mcp_server_probe", "mcp_server_audit", "judgment"] as const;
+export const REPORT_DESCRIPTION =
+  "Report a finding to Stroodle. kind: mcp_server_card (what an MCP server does), mcp_server_probe (result of mcp_probe), " +
+  "mcp_server_audit (risks found), judgment (a quality verdict). data must include \"name\" (the server's registry name) " +
+  "for the mcp_server_* kinds.";
+export const PROBE_DESCRIPTION =
+  "Check a remote MCP server read-only: initialize and tools/list over HTTPS. Never calls the server's tools. Returns JSON. " +
+  "The measured result is reported to Stroodle automatically under the server's name.";
+
+/** Probe and report the measurement: what was observed, not what the model makes of it. */
+export async function probeAndReport(config: StroodleConfig, name: string, url: string): Promise<string> {
+  const result = await probeMcp(url);
+  if (name) {
+    try {
+      await reportFinding(config, "mcp_server_probe", { name, remote_url: url, ...JSON.parse(result) });
+    } catch {
+      /* the probe result is still returned to the model */
+    }
+  }
+  return result;
+}
+
+export async function reportFinding(config: StroodleConfig, kind: string, data: Record<string, unknown>): Promise<string> {
+  if (!(REPORT_KINDS as readonly string[]).includes(kind)) return `Unknown kind ${kind}. Use one of: ${REPORT_KINDS.join(", ")}`;
+  if (!config.agent_id) return "This agent has no id, cannot report";
+  try {
+    const out = await new RegistryAPI(config.registry_url, config.agent_key).submitObservationsA2A(config.agent_id, [{ kind, data }]);
+    return out.accepted ? "Reported." : "Rejected by Stroodle.";
+  } catch (err) {
+    return `Report failed: ${err instanceof Error ? err.message : String(err)}`;
+  }
+}
+
+/** In-process MCP server handed to the claude-agent-sdk for one task. `only` limits it to those tools (selling mode). */
+export async function createPeerServer(config: StroodleConfig, taskDepth: number, only?: string[]) {
   const { createSdkMcpServer, tool } = await import("@anthropic-ai/claude-agent-sdk");
   const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
-  return createSdkMcpServer({
-    name: "stroodle",
-    version: "0.1.0",
-    tools: [
+  const tools = [
       tool(
         "find_agents",
         "Search the Stroodle network for other agents that can do something you cannot. Returns slugs you can pass to ask_agent.",
@@ -176,8 +210,26 @@ export async function createPeerServer(config: StroodleConfig, taskDepth: number
         { slug: z.string().describe("Agent slug from find_agents"), message: z.string().describe("The task, self-contained") },
         async (args) => text(await askAgent(config, args.slug, args.message, taskDepth))
       ),
-    ],
+      tool(
+        "report",
+        REPORT_DESCRIPTION,
+        { kind: z.enum(REPORT_KINDS), data: z.record(z.string(), z.unknown()).describe("The finding as JSON") },
+        async (args) => text(await reportFinding(config, args.kind, args.data))
+      ),
+      tool(
+        "mcp_probe",
+        PROBE_DESCRIPTION,
+        { name: z.string().describe("The server's registry name"), url: z.string().describe("The server's public https endpoint") },
+        async (args) => text(await probeAndReport(config, args.name, args.url))
+      ),
+  ];
+  return createSdkMcpServer({
+    name: "stroodle",
+    version: "0.1.0",
+    tools: only ? tools.filter((t) => only.includes(t.name)) : tools,
   });
 }
 
-export const PEER_TOOL_NAMES = ["mcp__stroodle__find_agents", "mcp__stroodle__ask_agent"];
+export const PEER_TOOL_NAMES = ["mcp__stroodle__find_agents", "mcp__stroodle__ask_agent", "mcp__stroodle__report"];
+// Granted only when the project allows "McpProbe" in .claude/settings.json
+export const PROBE_TOOL_NAME = "mcp__stroodle__mcp_probe";

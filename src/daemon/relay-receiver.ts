@@ -12,6 +12,19 @@ export interface RelayEvents {
 }
 
 /**
+ * Where the relay lives for a registry URL. Stroodle hosts the relay on its own name (API Gateway WebSocket,
+ * spec 049) because the API host cannot serve WebSockets. Any other registry (local, self-hosted) serves it at
+ * /v1/relay on the same host.
+ */
+export function relayUrlFor(registryUrl: string): string {
+  const u = new URL(registryUrl);
+  if (u.hostname === "stroodle.ai" || u.hostname.endsWith(".stroodle.ai")) return "wss://relay.stroodle.ai";
+  const relay = new URL("/v1/relay", u);
+  relay.protocol = relay.protocol === "http:" ? "ws:" : "wss:";
+  return relay.toString();
+}
+
+/**
  * Receives tasks over an outbound WebSocket to the registry relay (spec 038).
  * No public address needed. Reconnects with exponential backoff.
  */
@@ -24,7 +37,10 @@ export class RelayTaskReceiver implements TaskReceiver {
   private failures = 0;
   private backoff = MIN_BACKOFF_MS;
   private seen = new Set<string>();
-  private queue: Promise<void> = Promise.resolve();
+  private pending: { task_id: string; message: string; depth: number }[] = [];
+  private running = 0;
+  // Tasks run in parallel up to this many (STROODLE_CONCURRENCY, default 1); later ones wait in the local queue
+  private readonly concurrency = Math.max(1, Number(process.env.STROODLE_CONCURRENCY) || 1);
   connected = false;
 
   constructor(
@@ -52,9 +68,7 @@ export class RelayTaskReceiver implements TaskReceiver {
   }
 
   private relayUrl(): string {
-    const u = new URL("/v1/relay", this.registryUrl);
-    u.protocol = u.protocol === "http:" ? "ws:" : "wss:";
-    return u.toString();
+    return relayUrlFor(this.registryUrl);
   }
 
   private connect(): void {
@@ -69,6 +83,8 @@ export class RelayTaskReceiver implements TaskReceiver {
       this.failures = 0;
       this.backoff = MIN_BACKOFF_MS;
       this.pingTimer = setInterval(() => this.send({ type: "ping" }), PING_INTERVAL_MS);
+      // First message: the relay delivers tasks that were queued while we were offline in answer to it
+      this.send({ type: "ping" });
       appendLog("Relay connected", "info", this.projectDir).catch(() => {});
       this.events.onConnected?.();
     });
@@ -113,18 +129,31 @@ export class RelayTaskReceiver implements TaskReceiver {
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
   }
 
-  // One task at a time (Claude Code SDK). Later tasks wait in the local queue.
   private enqueue(taskId: string, message: string, depth: number): void {
     if (this.seen.has(taskId)) return;
     this.seen.add(taskId);
     if (this.seen.size > 10_000) this.seen = new Set([taskId]);
-    this.queue = this.queue.then(async () => {
-      this.send({ type: "ack", task_id: taskId });
-      await appendLog(`New task ${taskId}: "${message}"`, "task", this.projectDir);
-      for (const handler of this.handlers) {
-        await handler({ task_id: taskId, message, depth });
-      }
-    }).catch(() => {});
+    this.pending.push({ task_id: taskId, message, depth });
+    this.drain();
+  }
+
+  private drain(): void {
+    while (this.running < this.concurrency && this.pending.length) {
+      const task = this.pending.shift()!;
+      this.running++;
+      this.run(task).catch(() => {}).finally(() => {
+        this.running--;
+        this.drain();
+      });
+    }
+  }
+
+  private async run(task: { task_id: string; message: string; depth: number }): Promise<void> {
+    this.send({ type: "ack", task_id: task.task_id });
+    await appendLog(`New task ${task.task_id}: "${task.message}"`, "task", this.projectDir);
+    for (const handler of this.handlers) {
+      await handler(task);
+    }
   }
 
   /** Report a result. Used by the daemon's task handler. */

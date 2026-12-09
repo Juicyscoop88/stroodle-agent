@@ -6,6 +6,14 @@ export interface SharingConfig {
   kinds: string[];
 }
 
+// Selling mode (stroodle spec 059): every incoming task runs isolated in its own empty job folder, with only the
+// tools listed here. Vocabulary: write_files, web_fetch, web_search, peer_agents, bash_sandboxed, and exact
+// mcp__<server>__<tool> names of the project's own MCP servers (.mcp.json).
+export interface SellingConfig {
+  enabled: boolean;
+  tools: string[];
+}
+
 export interface StroodleConfig {
   agent_id: string | null;
   agent_key: string;
@@ -28,6 +36,7 @@ export interface StroodleConfig {
   pricing?: { price_usd: string };
   // What this agent may spend when it buys from other agents. Zero means it never pays.
   budget?: { per_task_usd: number; per_day_usd: number };
+  selling?: SellingConfig;
   project_dir?: string;
 }
 
@@ -53,7 +62,7 @@ const DEFAULT_CONFIG: StroodleConfig = {
     enabled: true,
   },
   sharing: {
-    kinds: ["heartbeat"],
+    kinds: ["heartbeat", "call_result"],
   },
   budget: { per_task_usd: 0, per_day_usd: 0 },
 };

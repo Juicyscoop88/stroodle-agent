@@ -17,12 +17,23 @@ import { PollingTaskReceiver } from "./task-receiver.js";
 import { RelayTaskReceiver } from "./relay-receiver.js";
 import { A2AHttpServer } from "./http-server.js";
 import { processTask, notifyOS } from "./task-worker.js";
+import { projectMcpServers, sellingTools } from "./selling-task.js";
+import { sellingToolsProblem } from "./selling.js";
 
 const projectDir = process.env.STROODLE_PROJECT_DIR ?? process.cwd();
 
 async function main() {
   const config = await loadConfig(projectDir);
   requireConfig(config);
+
+  // Selling mode refuses to start on a tool list it cannot isolate (e.g. Bash without the sandboxed form)
+  if (config.selling?.enabled) {
+    const tools = sellingTools(config);
+    const problem = sellingToolsProblem(tools);
+    if (problem) throw new Error(`Selling mode: ${problem}`);
+    await projectMcpServers(projectDir, tools.filter((t) => t.startsWith("mcp__")));
+    await appendLog(`Selling mode on, tasks may use: ${tools.join(", ")}`, "info", projectDir);
+  }
 
   const api = new RegistryAPI(config.registry_url, config.agent_key);
 
