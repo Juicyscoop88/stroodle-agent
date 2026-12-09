@@ -5,11 +5,13 @@ import type { InboxTask } from "../lib/api.js";
 import type { StroodleConfig } from "../lib/config.js";
 import { runConverse } from "./converse-engine.js";
 import { createPeerServer, PEER_TOOL_NAMES, PROBE_TOOL_NAME } from "./peer-tools.js";
+import { runSellingTask } from "./selling-task.js";
 
 export async function processTask(
   task: InboxTask,
   config: StroodleConfig
 ): Promise<string> {
+  if (config.selling?.enabled) return runSellingTask(task, config);
   const prompt = buildPrompt(task, config);
   return callLLM(prompt, config.project_dir ?? process.cwd(), config, task.depth ?? 0);
 }
@@ -52,7 +54,7 @@ function nextModel(): string | undefined {
   return models.length ? models[modelTurn++ % models.length] : undefined;
 }
 
-function taskLimits() {
+export function taskLimits() {
   return {
     maxTurns: num(process.env.STROODLE_MAX_TURNS) ?? 40,
     maxBudgetUsd: num(process.env.STROODLE_MAX_BUDGET_USD),
@@ -61,7 +63,7 @@ function taskLimits() {
 }
 
 /** What the LLM cost, one line per task in .stroodle/spend.jsonl, so an owner (or the lab driver) can cap a day. */
-async function recordSpend(cwd: string, usd: number, taskDepth: number, extra: Record<string, unknown> = {}): Promise<void> {
+export async function recordSpend(cwd: string, usd: number, taskDepth: number, extra: Record<string, unknown> = {}): Promise<void> {
   try {
     const dir = join(cwd, ".stroodle");
     await mkdir(dir, { recursive: true });
@@ -75,7 +77,7 @@ async function recordSpend(cwd: string, usd: number, taskDepth: number, extra: R
  * Which engine runs the task. Claude models run through the Claude Agent SDK; every other Bedrock model through
  * the Converse engine. STROODLE_ENGINE=claude|converse overrides the choice.
  */
-function engine(model: string | undefined): "claude" | "converse" {
+export function engine(model: string | undefined): "claude" | "converse" {
   const forced = process.env.STROODLE_ENGINE;
   if (forced === "claude" || forced === "converse") return forced;
   return model && !model.includes("anthropic.") ? "converse" : "claude";
@@ -118,7 +120,7 @@ async function callLLM(prompt: string, cwd: string, config: StroodleConfig, dept
   return "(no result)";
 }
 
-async function projectAllowList(cwd: string): Promise<string[]> {
+export async function projectAllowList(cwd: string): Promise<string[]> {
   try {
     const { readFile } = await import("node:fs/promises");
     const allow = JSON.parse(await readFile(join(cwd, ".claude", "settings.json"), "utf8"))?.permissions?.allow;

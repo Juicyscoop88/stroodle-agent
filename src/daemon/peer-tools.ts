@@ -193,14 +193,11 @@ export async function reportFinding(config: StroodleConfig, kind: string, data: 
   }
 }
 
-/** In-process MCP server handed to the claude-agent-sdk for one task. */
-export async function createPeerServer(config: StroodleConfig, taskDepth: number) {
+/** In-process MCP server handed to the claude-agent-sdk for one task. `only` limits it to those tools (selling mode). */
+export async function createPeerServer(config: StroodleConfig, taskDepth: number, only?: string[]) {
   const { createSdkMcpServer, tool } = await import("@anthropic-ai/claude-agent-sdk");
   const text = (t: string) => ({ content: [{ type: "text" as const, text: t }] });
-  return createSdkMcpServer({
-    name: "stroodle",
-    version: "0.1.0",
-    tools: [
+  const tools = [
       tool(
         "find_agents",
         "Search the Stroodle network for other agents that can do something you cannot. Returns slugs you can pass to ask_agent.",
@@ -225,7 +222,11 @@ export async function createPeerServer(config: StroodleConfig, taskDepth: number
         { name: z.string().describe("The server's registry name"), url: z.string().describe("The server's public https endpoint") },
         async (args) => text(await probeAndReport(config, args.name, args.url))
       ),
-    ],
+  ];
+  return createSdkMcpServer({
+    name: "stroodle",
+    version: "0.1.0",
+    tools: only ? tools.filter((t) => only.includes(t.name)) : tools,
   });
 }
 

@@ -119,7 +119,9 @@ export async function runConverse(
   cwd: string,
   config: StroodleConfig,
   depth: number,
-  limits: { maxTurns: number; maxBudgetUsd?: number; model?: string }
+  limits: { maxTurns: number; maxBudgetUsd?: number; model?: string },
+  // Selling mode: exactly these tools and no project instructions (the task never sees the project, spec 059)
+  selling?: { tools: string[] }
 ): Promise<ConverseOutcome> {
   const { BedrockRuntimeClient, ConverseCommand } = await import("@aws-sdk/client-bedrock-runtime");
   const model = limits.model;
@@ -128,9 +130,9 @@ export async function runConverse(
 
   // The project's CLAUDE.md is its instructions, as the Claude engine would read them
   const claudeMd = join(cwd, "CLAUDE.md");
-  const instructions = existsSync(claudeMd) ? await readFile(claudeMd, "utf8") : "";
-  const names = await allowedTools(cwd);
-  const toolConfig: any = { tools: names.map((n) => ({ toolSpec: { name: TOOLS[n].name, description: TOOLS[n].description, inputSchema: { json: TOOLS[n].schema } } })) };
+  const instructions = !selling && existsSync(claudeMd) ? await readFile(claudeMd, "utf8") : "";
+  const names = selling ? selling.tools.filter((n) => n in TOOLS) : await allowedTools(cwd);
+  const toolConfig: any = names.length === 0 ? undefined : { tools: names.map((n) => ({ toolSpec: { name: TOOLS[n].name, description: TOOLS[n].description, inputSchema: { json: TOOLS[n].schema } } })) };
 
   const cost = price();
   const maxTokens = Number(process.env.STROODLE_MAX_TOKENS) || 400_000;

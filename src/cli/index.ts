@@ -8,6 +8,7 @@ import { statusCommand } from "./commands/status.js";
 import { logsCommand } from "./commands/logs.js";
 import { watchCommand } from "./commands/watch.js";
 import { pricingCommand, walletCommand } from "./commands/pricing.js";
+import { sellCommand } from "./commands/sell.js";
 
 const program = new Command();
 
@@ -24,5 +25,6 @@ program.addCommand(logsCommand);
 program.addCommand(watchCommand);
 program.addCommand(pricingCommand);
 program.addCommand(walletCommand);
+program.addCommand(sellCommand);
 
 program.parse();
