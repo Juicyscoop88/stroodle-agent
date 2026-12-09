@@ -251,3 +251,22 @@ describe("prompt and MCP servers", () => {
     expect(await projectMcpServers(project, [])).toEqual({});
   });
 });
+
+describe("pruneJobDirs", () => {
+  it("removes only job folders older than the keep time", async () => {
+    const { mkdtempSync, mkdirSync, utimesSync, existsSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const { pruneJobDirs } = await import("../src/daemon/selling.js");
+    const base = mkdtempSync(join(tmpdir(), "prune-"));
+    mkdirSync(join(base, "old"));
+    mkdirSync(join(base, "new"));
+    const now = Date.now();
+    const eightDays = (now - 8 * 86_400_000) / 1000;
+    utimesSync(join(base, "old"), eightDays, eightDays);
+    const removed = await pruneJobDirs(base, 7, now);
+    expect(removed).toEqual(["old"]);
+    expect(existsSync(join(base, "old"))).toBe(false);
+    expect(existsSync(join(base, "new"))).toBe(true);
+  });
+});

@@ -13,6 +13,7 @@ import {
   DEFAULT_SELLING_TOOLS,
   listJobFiles,
   planSelling,
+  pruneJobDirs,
   SellingRefused,
   sellingEnv,
   sellingToolsProblem,
@@ -84,6 +85,8 @@ export async function runSellingTask(task: InboxTask, config: StroodleConfig): P
   const depth = task.depth ?? 0;
   const problem = sellingToolsProblem(sellingTools(config));
   if (problem) throw new SellingRefused(problem);
+  const pruned = await pruneJobDirs().catch(() => []);
+  if (pruned.length) await appendLog(`[selling] removed ${pruned.length} job folders older than the keep time`, "info", projectDir);
   const jobDir = await createJobDir(task.task_id);
   const sandboxTmpDir = sellingTools(config).includes("bash_sandboxed") ? await createSandboxTmpDir() : undefined;
   try {

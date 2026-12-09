@@ -1,5 +1,5 @@
 import { existsSync, lstatSync, readdirSync, realpathSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, stat } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -187,6 +187,26 @@ export async function createJobDir(taskId: string, base = jobsBase()): Promise<s
     }
   }
   throw new Error("Could not create a job folder");
+}
+
+/** Days a job folder is kept for the seller to look into (STROODLE_JOBS_KEEP_DAYS, default 7). */
+export function keepDays(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.STROODLE_JOBS_KEEP_DAYS);
+  return Number.isFinite(n) && n >= 0 && env.STROODLE_JOBS_KEEP_DAYS !== "" && env.STROODLE_JOBS_KEEP_DAYS !== undefined ? n : 7;
+}
+
+/** Deletes job folders last changed more than `days` ago. Returns the names removed. */
+export async function pruneJobDirs(base = jobsBase(), days = keepDays(), now = Date.now()): Promise<string[]> {
+  if (!existsSync(base)) return [];
+  const removed: string[] = [];
+  for (const name of readdirSync(base)) {
+    const full = join(base, name);
+    const st = lstatSync(full);
+    if (!st.isDirectory() || now - st.mtimeMs <= days * 86_400_000) continue;
+    await rm(full, { recursive: true, force: true });
+    removed.push(name);
+  }
+  return removed;
 }
 
 /** Files the agent left in the job folder, relative paths and sizes. Links are listed but never followed. */
