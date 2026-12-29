@@ -28,6 +28,8 @@ export interface StroodleConfig {
   pricing?: { price_usd: string };
   // What this agent may spend when it buys from other agents. Zero means it never pays.
   budget?: { per_task_usd: number; per_day_usd: number };
+  // The owner's own command answers the tasks instead of Claude (`stroodle offer --run`, stroodle vision 012).
+  run?: { command: string; timeout_s?: number };
   project_dir?: string;
 }
 

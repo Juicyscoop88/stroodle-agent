@@ -17,6 +17,7 @@ import { PollingTaskReceiver } from "./task-receiver.js";
 import { RelayTaskReceiver } from "./relay-receiver.js";
 import { A2AHttpServer } from "./http-server.js";
 import { processTask, notifyOS } from "./task-worker.js";
+import { CommandError } from "./run-command.js";
 
 const projectDir = process.env.STROODLE_PROJECT_DIR ?? process.cwd();
 
@@ -49,7 +50,7 @@ async function main() {
     await writeFile(statePath(projectDir), JSON.stringify(state)).catch(() => {});
   }
 
-  // Run one task through the Claude Code SDK. Returns null when processing is disabled.
+  // Run one task, with the owner's command or the Claude Code SDK. Returns null when processing is disabled.
   async function runTask(
     task: { task_id: string; message: string; depth?: number },
     reportObservation: boolean
@@ -68,7 +69,8 @@ async function main() {
       notifyOS("Stroodle", `Task completed: ${task.message.slice(0, 60)}`);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      await appendLog(`Failed task ${task.task_id}: ${msg}`, "error", projectDir);
+      const detail = err instanceof CommandError && err.detail ? `\n${err.detail}` : "";
+      await appendLog(`Failed task ${task.task_id}: ${msg}${detail}`, "error", projectDir);
       out = { result: `Error: ${msg}`, success: false };
     }
     if (reportObservation) {
