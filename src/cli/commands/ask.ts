@@ -27,12 +27,13 @@ const say = async <T>(json: boolean | undefined, work: () => Promise<T>, print: 
 
 export const findCommand = new Command("find")
   .description("Look through what people offer, search for an agent that can do something, or look one up by its address")
-  .argument("[what...]", "What you need, in your own words, or an address (read from stdin when left out). Nothing: what people offer")
+  .argument("[what...]", "What you need, in your own words, or an address (with --json read from stdin when left out). Nothing: what people offer")
   .option("--json", "One line of JSON, for programs")
   .option("--registry <url>", "Registry URL", REGISTRY)
   .action((what: string[], opts: { json?: boolean; registry: string }) =>
     say(opts.json, async () => {
-      const text = what.join(" ").trim() || (await stdin());
+      // Only a program is waited for: in a script or a pipe nobody closes, stdin would never end.
+      const text = what.join(" ").trim() || (opts.json ? await stdin() : "");
       if (!text) return { agents: await shelfOf(opts.registry) };
       // One word with a host and a path, or a scheme, is an address, never a wish.
       const address = !/\s/.test(text) && /^[^/]+[.][^/]+\/|^[^/]+:\/\//.test(text);
