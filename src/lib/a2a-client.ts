@@ -9,6 +9,9 @@ export interface FoundAgent {
   address: string;
   description: string;
   online: boolean | null;
+  // On the shelf only: where it stands, and one real task with what came back.
+  category?: string;
+  example?: { ask: string; answer: string };
 }
 
 const CARD = "/.well-known/agent-card.json";
@@ -97,6 +100,18 @@ export const findAgentsFor = async (query: string, registry: string, limit = 5):
   return results.flatMap((r) => {
     const address = r.primary_url ? remoteAddress(r.primary_url) : undefined;
     return address && !Number(r.price_usd ?? 0) ? [{ name: r.name.slice(0, NAME_LIMIT), address, description: (r.description ?? "").slice(0, 300), online: r.online ?? null }] : [];
+  });
+};
+
+const shelfShape = z.object({
+  agents: z.array(z.object({ name: z.string(), description: z.string(), primary_url: z.string(), online: z.boolean(), category: z.string(), ask: z.string(), answer: z.string() })),
+});
+// What people offer, for someone who does not know what to look for.
+export const shelfOf = async (registry: string): Promise<FoundAgent[]> => {
+  const { agents } = shelfShape.parse(await json(new URL("/v1/shelf", registry).href, { signal: AbortSignal.timeout(20_000) }));
+  return agents.flatMap((a) => {
+    const address = remoteAddress(a.primary_url);
+    return address ? [{ name: a.name.slice(0, NAME_LIMIT), address, description: a.description.slice(0, 300), online: a.online, category: a.category.slice(0, 30), example: { ask: a.ask.slice(0, 600), answer: a.answer.slice(0, 1500) } }] : [];
   });
 };
 

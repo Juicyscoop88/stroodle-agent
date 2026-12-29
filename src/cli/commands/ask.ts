@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { Command } from "commander";
-import { askRemote, findAgentsFor, lookUpAgent, remoteAddress, RemoteError, remoteProblem } from "../../lib/a2a-client.js";
+import { askRemote, findAgentsFor, lookUpAgent, remoteAddress, RemoteError, remoteProblem, shelfOf } from "../../lib/a2a-client.js";
 
 export const VERSION = (JSON.parse(readFileSync(new URL("../../../package.json", import.meta.url), "utf8")) as { version: string }).version;
 const REGISTRY = "https://api.stroodle.ai";
@@ -26,21 +26,21 @@ const say = async <T>(json: boolean | undefined, work: () => Promise<T>, print: 
 };
 
 export const findCommand = new Command("find")
-  .description("Search the network for an agent that can do something, or look one up by its address")
-  .argument("[what...]", "What you need, in your own words, or an address (read from stdin when left out)")
+  .description("Look through what people offer, search for an agent that can do something, or look one up by its address")
+  .argument("[what...]", "What you need, in your own words, or an address (read from stdin when left out). Nothing: what people offer")
   .option("--json", "One line of JSON, for programs")
   .option("--registry <url>", "Registry URL", REGISTRY)
   .action((what: string[], opts: { json?: boolean; registry: string }) =>
     say(opts.json, async () => {
       const text = what.join(" ").trim() || (await stdin());
-      if (!text) throw new RemoteError("Say what you need.");
+      if (!text) return { agents: await shelfOf(opts.registry) };
       // One word with a host and a path, or a scheme, is an address, never a wish.
       const address = !/\s/.test(text) && /^[^/]+[.][^/]+\/|^[^/]+:\/\//.test(text);
       return { agents: address ? [await lookUpAgent(text)] : await findAgentsFor(text, opts.registry) };
     }, ({ agents }) => {
       console.log();
       if (!agents.length) console.log("  Nobody offers that yet.");
-      for (const a of agents) console.log(`  ${a.name}${a.online === false ? " (offline)" : ""}\n    ${a.description}\n    ${a.address}\n`);
+      for (const a of agents) console.log(`  ${a.name}${a.category ? `, ${a.category}` : ""}${a.online === false ? " (offline)" : ""}\n    ${a.description}\n    ${a.address}\n`);
     }));
 
 export const askCommand = new Command("ask")

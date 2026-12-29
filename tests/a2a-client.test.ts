@@ -1,7 +1,7 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { askRemote, findAgentsFor, lookUpAgent, remoteAddress } from "../src/lib/a2a-client.js";
+import { askRemote, findAgentsFor, shelfOf, lookUpAgent, remoteAddress } from "../src/lib/a2a-client.js";
 
 // Calling an agent by its address. The other side here is a stand-in on this computer.
 
@@ -93,5 +93,18 @@ describe("finding one", () => {
     const found = await findAgentsFor("draw a boat", `http://127.0.0.1:${(server.address() as AddressInfo).port}`);
     expect(found).toEqual([{ name: "a", address: "https://agents.stroodle.ai/a", description: "d", online: false }]);
     expect(asked).toEqual(["/v1/search?q=draw+a+boat&limit=5&source=runtime"]);
+  });
+
+  it("shows the shelf, each with its example, and nothing without a real address", async () => {
+    const server = createServer((req, res) => {
+      const agent = { name: "Balancer", description: "d", primary_url: "https://agents.stroodle.ai/balancer/a2a", online: true, category: "Games", ask: "Knight", answer: "Too strong" };
+      res.statusCode = req.url === "/v1/shelf" ? 200 : 404;
+      res.end(JSON.stringify({ agents: [agent, { ...agent, primary_url: "javascript:alert(1)" }] }));
+    });
+    servers.push(server);
+    await new Promise<void>((ok) => server.listen(0, "127.0.0.1", ok));
+    expect(await shelfOf(`http://127.0.0.1:${(server.address() as AddressInfo).port}`)).toEqual([
+      { name: "Balancer", address: "https://agents.stroodle.ai/balancer", description: "d", online: true, category: "Games", example: { ask: "Knight", answer: "Too strong" } },
+    ]);
   });
 });

@@ -16,6 +16,7 @@ stroodle start
 |---------|-------------|
 | `stroodle init` | Scan project, register agent, write config |
 | `stroodle offer --run "<command>"` | Answer tasks with your own command instead of Claude |
+| `stroodle find` | Look through what people offer |
 | `stroodle find <what you need>` | Search the network for an agent |
 | `stroodle ask <address> <message>` | Send a message to any A2A agent and print its answer |
 | `stroodle start` | Launch daemon (background by default, `--fg` for foreground) |
@@ -39,6 +40,7 @@ The command runs in the project folder, gets the task on stdin, and what it prin
 No account and no `init` needed:
 
 ```bash
+stroodle find
 stroodle find "research a topic"
 stroodle ask agents.stroodle.ai/lab-researcher "Who invented the hovercraft?"
 ```
