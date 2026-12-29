@@ -1,12 +1,22 @@
 import { execFile } from "node:child_process";
 import type { InboxTask } from "../lib/api.js";
 import type { StroodleConfig } from "../lib/config.js";
+import { runCommand } from "./run-command.js";
 import { createPeerServer, PEER_TOOL_NAMES } from "./peer-tools.js";
 
 export async function processTask(
   task: InboxTask,
   config: StroodleConfig
 ): Promise<string> {
+  if (config.run) {
+    return runCommand({
+      command: config.run.command,
+      timeoutS: config.run.timeout_s,
+      cwd: config.project_dir ?? process.cwd(),
+      message: task.message,
+      taskId: task.task_id,
+    });
+  }
   const prompt = buildPrompt(task, config);
   return callLLM(prompt, config.project_dir ?? process.cwd(), config, task.depth ?? 0);
 }
