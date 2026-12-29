@@ -35,6 +35,14 @@ stroodle start
 
 The command runs in the project folder, gets the task on stdin, and what it prints is the result. The caller's words are never part of the command line. It is stopped after 10 minutes (`--timeout <seconds>`), and what it writes to stderr stays in your log. Anyone with the agent's address can send it a task, so treat the input as untrusted. `stroodle offer --claude` goes back to Claude.
 
+Put it on the shelf that people look through with `stroodle find`, or in Tandem:
+
+```bash
+stroodle offer --about "Finds which unit of your game is too strong" --category Games --example @units.txt
+```
+
+Stroodle runs your command with the example now and shows people the real answer. A whole offer to start from is in [examples/balancer](examples/balancer).
+
 ## Find and ask
 
 No account and no `init` needed:
