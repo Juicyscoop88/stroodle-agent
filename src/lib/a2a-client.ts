@@ -108,7 +108,11 @@ const shelfShape = z.object({
 });
 // What people offer, for someone who does not know what to look for.
 export const shelfOf = async (registry: string): Promise<FoundAgent[]> => {
-  const { agents } = shelfShape.parse(await json(new URL("/v1/shelf", registry).href, { signal: AbortSignal.timeout(20_000) }));
+  const { agents } = await json(new URL("/v1/shelf", registry).href, { signal: AbortSignal.timeout(20_000) })
+    .then((said) => shelfShape.parse(said))
+    .catch(() => {
+      throw new RemoteError("What people offer can’t be shown right now. You can still search.");
+    });
   return agents.flatMap((a) => {
     const address = remoteAddress(a.primary_url);
     return address ? [{ name: a.name.slice(0, NAME_LIMIT), address, description: a.description.slice(0, 300), online: a.online, category: a.category.slice(0, 30), example: { ask: a.ask.slice(0, 600), answer: a.answer.slice(0, 1500) } }] : [];

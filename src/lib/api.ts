@@ -90,7 +90,7 @@ export class RegistryAPI {
   // Agent key: add (or replace) one capability of this agent
   async addCapability(
     agentId: string,
-    cap: { name: string; description: string; tags: string[]; price_hint: string | null }
+    cap: { name: string; description: string; tags: string[]; price_hint: string | null; shelf?: { category: string; ask: string; answer: string } }
   ) {
     return this.post<{ agent_id: string; skill_id: string; slug: string | null; url: string | null }>(
       `/v1/agents/${agentId}/capabilities`,
